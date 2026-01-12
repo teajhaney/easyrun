@@ -1,0 +1,400 @@
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: var(--vscode-font-family);
+    color: var(--vscode-foreground);
+    background-color: var(--vscode-editor-background);
+    padding: 16px;
+}
+
+.container {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    height: calc(100vh - 32px);
+}
+
+/* Request Section */
+.request-section {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+
+.request-header {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+}
+
+.method-select {
+    padding: 8px 12px;
+    background: var(--vscode-input-background);
+    color: var(--vscode-input-foreground);
+    border: 1px solid var(--vscode-input-border);
+    border-radius: 4px;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.url-input {
+    flex: 1;
+    padding: 8px 12px;
+    background: var(--vscode-input-background);
+    color: var(--vscode-input-foreground);
+    border: 1px solid var(--vscode-input-border);
+    border-radius: 4px;
+    font-size: 14px;
+}
+
+.send-btn {
+    padding: 8px 24px;
+    background: var(--vscode-button-background);
+    color: var(--vscode-button-foreground);
+    border: none;
+    border-radius: 4px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.send-btn:hover {
+    background: var(--vscode-button-hoverBackground);
+}
+
+/* Tabs */
+.tabs {
+    display: flex;
+    gap: 4px;
+    border-bottom: 1px solid var(--vscode-panel-border);
+    margin-bottom: 16px;
+}
+
+.tab {
+    padding: 8px 16px;
+    background: transparent;
+    color: var(--vscode-foreground);
+    border: none;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    font-size: 13px;
+    transition: all 0.2s;
+}
+
+.tab:hover {
+    background: var(--vscode-list-hoverBackground);
+}
+
+.tab.active {
+    border-bottom-color: var(--vscode-focusBorder);
+    color: var(--vscode-focusBorder);
+}
+
+/* Tab Content */
+.tab-content {
+    flex: 1;
+    overflow-y: auto;
+}
+
+.tab-pane {
+    display: none;
+}
+
+.tab-pane.active {
+    display: block;
+}
+
+/* Auth Tab Styles */
+.auth-container {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.auth-type-selector {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 13px;
+}
+
+.auth-select {
+    padding: 6px 8px;
+    background: var(--vscode-input-background);
+    color: var(--vscode-input-foreground);
+    border: 1px solid var(--vscode-input-border);
+    border-radius: 4px;
+}
+
+#auth-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.auth-input {
+    width: 100%;
+    padding: 8px 10px;
+    background: var(--vscode-input-background);
+    color: var(--vscode-input-foreground);
+    border: 1px solid var(--vscode-input-border);
+    border-radius: 3px;
+    font-size: 13px;
+}
+
+/* Key-Value Rows */
+.kv-container {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.kv-row, .file-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.kv-key, .kv-value, .file-field {
+    flex: 1;
+    padding: 6px 10px;
+    background: var(--vscode-input-background);
+    color: var(--vscode-input-foreground);
+    border: 1px solid var(--vscode-input-border);
+    border-radius: 3px;
+    font-size: 13px;
+}
+
+.remove-btn {
+    width: 28px;
+    height: 28px;
+    background: var(--vscode-button-secondaryBackground);
+    color: var(--vscode-button-secondaryForeground);
+    border: none;
+    border-radius: 3px;
+    font-size: 18px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.remove-btn:hover {
+    background: var(--vscode-button-secondaryHoverBackground);
+}
+
+.add-btn {
+    margin-top: 8px;
+    padding: 6px 12px;
+    background: transparent;
+    color: var(--vscode-button-foreground);
+    border: 1px solid var(--vscode-button-border);
+    border-radius: 3px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.add-btn:hover {
+    background: var(--vscode-button-secondaryHoverBackground);
+}
+
+/* Body Section */
+.body-type-selector {
+    display: flex;
+    gap: 16px;
+    margin-bottom: 12px;
+}
+
+.body-type-selector label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.body-textarea {
+    width: 100%;
+    min-height: 200px;
+    padding: 10px;
+    background: var(--vscode-input-background);
+    color: var(--vscode-input-foreground);
+    border: 1px solid var(--vscode-input-border);
+    border-radius: 3px;
+    font-family: 'Courier New', monospace;
+    font-size: 13px;
+    resize: vertical;
+}
+
+.file-select-btn {
+    padding: 6px 12px;
+    background: var(--vscode-button-secondaryBackground);
+    color: var(--vscode-button-secondaryForeground);
+    border: none;
+    border-radius: 3px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.file-name {
+    font-size: 12px;
+    color: var(--vscode-descriptionForeground);
+}
+
+/* Response Section */
+.response-section {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--vscode-panel-border);
+    padding-top: 16px;
+}
+
+.response-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.response-header h3 {
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.response-controls {
+    margin-left: auto;
+    display: flex;
+    gap: 8px;
+}
+
+.control-btn {
+    padding: 4px 12px;
+    background: var(--vscode-button-secondaryBackground);
+    color: var(--vscode-button-secondaryForeground);
+    border: 1px solid var(--vscode-button-border);
+    border-radius: 3px;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.control-btn:hover {
+    background: var(--vscode-button-secondaryHoverBackground);
+}
+
+.control-btn.active {
+    background: var(--vscode-button-background);
+    color: var(--vscode-button-foreground);
+}
+
+/* Syntax Highlighting Colors (Simple) */
+.json-key { color: #88c6be; }
+.json-value.string { color: #ce9178; }
+.json-value.number { color: #b5cea8; }
+.json-value.boolean { color: #569cd6; }
+.json-value.null { color: #569cd6; }
+
+.status-badge {
+    padding: 4px 8px;
+    border-radius: 3px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.status-badge.success {
+    background: #28a745;
+    color: white;
+}
+
+.status-badge.error {
+    background: #dc3545;
+    color: white;
+}
+
+.time-badge {
+    font-size: 12px;
+    color: var(--vscode-descriptionForeground);
+}
+
+.response-tabs {
+    display: flex;
+    gap: 4px;
+    border-bottom: 1px solid var(--vscode-panel-border);
+    margin-bottom: 12px;
+}
+
+.response-tab {
+    padding: 6px 12px;
+    background: transparent;
+    color: var(--vscode-foreground);
+    border: none;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    font-size: 12px;
+}
+
+.response-tab.active {
+    border-bottom-color: var(--vscode-focusBorder);
+}
+
+.response-content {
+    flex: 1;
+    overflow-y: auto;
+}
+
+.response-pane {
+    display: none;
+    padding: 12px;
+    background: var(--vscode-editor-background);
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 3px;
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+}
+
+.response-pane.active {
+    display: block;
+}
+
+/* Loader Styles */
+.loader-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(var(--vscode-editor-background-rgb), 0.7);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    z-index: 10;
+    backdrop-filter: blur(2px);
+}
+
+.spinner {
+    width: 32px;
+    height: 32px;
+    border: 3px solid var(--vscode-button-secondaryBackground);
+    border-top: 3px solid var(--vscode-focusBorder);
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+
+.response-content {
+    position: relative; /* For absolute overlay */
+}
+

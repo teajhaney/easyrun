@@ -1,0 +1,76 @@
+{
+  "name": "easy-run",
+  "displayName": "Easy Run",
+  "icon": "media/icon.png",
+  "description": "Quickly test and debug API routes directly from your code with a single click.",
+  "version": "1.0.0",
+  "publisher": "antigravity",
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onLanguage:javascript",
+    "onLanguage:typescript"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "apiRouteTester.testRoute",
+        "title": "Run API Route"
+      }
+    ],
+    "configuration": {
+      "title": "API Route Tester",
+      "properties": {
+        "apiRouteTester.portRangeStart": {
+          "type": "number",
+          "default": 3001,
+          "description": "Start of the port range for the temporary server."
+        },
+        "apiRouteTester.enableDetection": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable automatic route detection."
+        },
+        "apiRouteTester.useExistingServer": {
+          "type": "boolean",
+          "default": false,
+          "description": "Use your existing running server instead of spinning up a temporary server."
+        },
+        "apiRouteTester.existingServerUrl": {
+          "type": "string",
+          "default": "http://localhost:3000",
+          "description": "URL of your existing server (used when useExistingServer is enabled)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run package",
+    "compile": "webpack",
+    "watch": "webpack --watch",
+    "package": "webpack --mode production --devtool hidden-source-map",
+    "compile-tests": "tsc -p . --outDir out",
+    "watch-tests": "tsc -p . -w --outDir out",
+    "pretest": "npm run compile-tests && npm run compile && npm run lint",
+    "lint": "eslint src --ext ts",
+    "test": "node ./out/test/runTest.js"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.96.0",
+    "@types/glob": "^8.1.0",
+    "@types/node": "20.x",
+    "@typescript-eslint/eslint-plugin": "^7.1.0",
+    "@typescript-eslint/parser": "^7.1.0",
+    "eslint": "^8.57.0",
+    "glob": "^8.1.0",
+    "ts-loader": "^9.5.1",
+    "typescript": "^5.3.3",
+    "webpack": "^5.90.3",
+    "webpack-cli": "^5.1.4"
+  }
+}

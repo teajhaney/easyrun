@@ -1,0 +1,12 @@
+.vscode/**
+.vscode-test/**
+out/**
+node_modules/**
+src/**
+!src/webview/**
+.gitignore
+yarn.lock
+package-lock.json
+webpack.config.js
+dist
+

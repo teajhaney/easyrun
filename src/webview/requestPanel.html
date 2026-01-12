@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="requestPanel.css">
+    <title>API Route Tester</title>
+</head>
+<body>
+    <div class="container">
+        <!-- Request Section -->
+        <div class="request-section">
+            <div class="request-header">
+                <select id="method" class="method-select">
+                    <option value="GET">GET</option>
+                    <option value="POST">POST</option>
+                    <option value="PUT">PUT</option>
+                    <option value="PATCH">PATCH</option>
+                    <option value="DELETE">DELETE</option>
+                </select>
+                <input type="text" id="url" class="url-input" placeholder="http://localhost:3000/api/route" />
+                <button id="send-btn" class="send-btn">Send</button>
+            </div>
+
+            <!-- Tabs -->
+            <div class="tabs">
+                <button class="tab active" data-tab="params">Params</button>
+                <button class="tab" data-tab="auth">Auth</button>
+                <button class="tab" data-tab="body">Body</button>
+                <button class="tab" data-tab="headers">Headers</button>
+            </div>
+
+            <!-- Tab Content -->
+            <div class="tab-content">
+                <!-- Params Tab -->
+                <div id="params-tab" class="tab-pane active">
+                    <div class="kv-container" id="params-container">
+                        <div class="kv-row">
+                            <input type="text" placeholder="Key" class="kv-key" />
+                            <input type="text" placeholder="Value" class="kv-value" />
+                            <button class="remove-btn">×</button>
+                        </div>
+                    </div>
+                    <button class="add-btn" onclick="addParamRow()">+ Add Param</button>
+                </div>
+
+                <!-- Auth Tab -->
+                <div id="auth-tab" class="tab-pane">
+                    <div class="auth-container">
+                        <div class="auth-type-selector">
+                            <label>Type:</label>
+                            <select id="auth-type" class="auth-select">
+                                <option value="none">No Auth</option>
+                                <option value="bearer">Bearer Token</option>
+                                <option value="basic">Basic Auth</option>
+                                <option value="apikey">API Key</option>
+                            </select>
+                        </div>
+                        <div id="auth-fields">
+                            <!-- Field for Bearer -->
+                            <div id="auth-bearer" style="display:none;">
+                                <input type="text" id="token" class="auth-input" placeholder="Token" />
+                            </div>
+                            <!-- Fields for Basic -->
+                            <div id="auth-basic" style="display:none;">
+                                <input type="text" id="username" class="auth-input" placeholder="Username" />
+                                <input type="password" id="password" class="auth-input" placeholder="Password" />
+                            </div>
+                            <!-- Fields for API Key -->
+                            <div id="auth-apikey" style="display:none;">
+                                <input type="text" id="apikey-key" class="auth-input" placeholder="Key" />
+                                <input type="text" id="apikey-value" class="auth-input" placeholder="Value" />
+                                <select id="apikey-in" class="auth-select" style="width: auto; padding: 4px;">
+                                    <option value="header">Header</option>
+                                    <option value="query">Query Params</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Body Tab -->
+                <div id="body-tab" class="tab-pane">
+                    <div class="body-type-selector">
+                        <label><input type="radio" name="bodyType" value="json" checked> JSON</label>
+                        <label><input type="radio" name="bodyType" value="form"> Form Data</label>
+                        <label><input type="radio" name="bodyType" value="file"> File Upload</label>
+                    </div>
+                    <textarea id="body-json" class="body-textarea" placeholder='{"key": "value"}'></textarea>
+                    <div id="body-form" class="kv-container" style="display:none;">
+                        <div class="kv-row">
+                            <input type="text" placeholder="Key" class="kv-key" />
+                            <input type="text" placeholder="Value" class="kv-value" />
+                            <button class="remove-btn">×</button>
+                        </div>
+                    </div>
+                    <div id="body-file" style="display:none;">
+                        <div class="file-upload-container" id="file-container">
+                            <div class="file-row">
+                                <input type="text" placeholder="Field name" class="file-field" />
+                                <button class="file-select-btn" onclick="selectFile(this)">Choose File</button>
+                                <span class="file-name">No file chosen</span>
+                                <button class="remove-btn">×</button>
+                            </div>
+                        </div>
+                        <button class="add-btn" onclick="addFileRow()">+ Add File</button>
+                    </div>
+                </div>
+
+                <!-- Headers Tab -->
+                <div id="headers-tab" class="tab-pane">
+                    <div class="kv-container" id="headers-container">
+                        <div class="kv-row">
+                            <input type="text" placeholder="Key" class="kv-key" value="Content-Type" />
+                            <input type="text" placeholder="Value" class="kv-value" value="application/json" />
+                            <button class="remove-btn">×</button>
+                        </div>
+                    </div>
+                    <button class="add-btn" onclick="addHeaderRow()">+ Add Header</button>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Response Section -->
+        <div class="response-section">
+            <div class="response-header">
+                <h3>Response</h3>
+                <div class="response-controls">
+                    <button id="pretty-raw-toggle" class="control-btn mini">Raw</button>
+                </div>
+                <span id="response-status" class="status-badge"></span>
+                <span id="response-time" class="time-badge"></span>
+            </div>
+            <div class="response-tabs">
+                <button class="response-tab active" data-tab="response-body">Body</button>
+                <button class="response-tab" data-tab="response-headers">Headers</button>
+            </div>
+            <div class="response-content">
+                <div id="loader" class="loader-overlay" style="display:none;">
+                    <div class="spinner"></div>
+                    <span>Sending Request...</span>
+                </div>
+                <pre id="response-body" class="response-pane active"></pre>
+                <pre id="response-headers" class="response-pane"></pre>
+            </div>
+        </div>
+    </div>
+
+    <script src="requestPanel.js"></script>
+</body>
+</html>
