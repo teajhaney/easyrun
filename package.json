@@ -44,7 +44,12 @@
         "apiRouteTester.existingServerUrl": {
           "type": "string",
           "default": "http://localhost:3000",
-          "description": "URL of your existing server (used when useExistingServer is enabled)."
+          "description": "Base URL of your existing running server."
+        },
+        "apiRouteTester.manualGlobalPrefix": {
+          "type": "string",
+          "default": "",
+          "description": "Manually specify a global API prefix (e.g. '/api/v1') if the extension cannot detect it automatically."
         }
       }
     }

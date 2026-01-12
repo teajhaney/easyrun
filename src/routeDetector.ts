@@ -18,7 +18,17 @@ export class RouteDetector {
         const routes: RouteDefinition[] = [];
 
         // Normalize global prefix
-        const normalizedGlobal = globalPrefix ? '/' + globalPrefix.replace(/^\/+|\/+$/g, '') : '';
+        const config = vscode.workspace.getConfiguration('apiRouteTester');
+        const manualPrefix = config.get<string>('manualGlobalPrefix', '');
+        
+        let normalizedGlobal = globalPrefix ? '/' + globalPrefix.replace(/^\/+|\/+$/g, '') : '';
+        
+        if (manualPrefix) {
+            const normalizedManual = '/' + manualPrefix.replace(/^\/+|\/+$/g, '');
+            // Manual prefix takes precedence or combines? Usually it's an override.
+            normalizedGlobal = normalizedManual;
+        }
+
 
         // Detect NestJS controller prefix
         let controllerPrefix = '';

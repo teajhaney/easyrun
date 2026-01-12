@@ -23,20 +23,25 @@ export function activate(context: vscode.ExtensionContext) {
     // Initial workspace scan for prefixes
     const workspaceFolders = vscode.workspace.workspaceFolders;
     if (workspaceFolders) {
-        workspaceScanner.scanPrefixes(workspaceFolders[0], outputChannel).then(() => {
-            codeLensProvider.refresh();
-        });
+        workspaceScanner.clearCache();
+        Promise.all(workspaceFolders.map(folder => workspaceScanner.scanPrefixes(folder, outputChannel)))
+            .then(() => {
+                codeLensProvider.refresh();
+            });
     }
 
     // Rescan when files change
     context.subscriptions.push(
         vscode.workspace.onDidSaveTextDocument(async (doc) => {
             if (workspaceFolders) {
-                await workspaceScanner.scanPrefixes(workspaceFolders[0], outputChannel);
+                workspaceScanner.clearCache();
+                await Promise.all(workspaceFolders.map(folder => workspaceScanner.scanPrefixes(folder, outputChannel)));
                 codeLensProvider.refresh();
             }
         })
     );
+
+
 
 
 
