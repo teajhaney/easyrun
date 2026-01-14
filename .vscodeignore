@@ -8,5 +8,6 @@ src/**
 yarn.lock
 package-lock.json
 webpack.config.js
-dist
+# dist should NOT be ignored as it contains the entry point
+
 

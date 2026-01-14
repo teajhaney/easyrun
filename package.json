@@ -1,10 +1,10 @@
 {
-  "name": "easy-run",
+  "name": "seobi-easy-run",
   "displayName": "Easy Run",
   "icon": "media/icon.png",
   "description": "Quickly test and debug API routes directly from your code with a single click.",
   "version": "1.0.0",
-  "publisher": "antigravity",
+  "publisher": "seobi",
   "engines": {
     "vscode": "^1.96.0"
   },
