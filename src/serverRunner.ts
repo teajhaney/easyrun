@@ -16,7 +16,9 @@ export class ServerRunner {
   public async runRoute(
     route: RouteDefinition,
     inputs: UserInputs,
-    workspaceFolder: vscode.WorkspaceFolder
+    workspaceFolder: vscode.WorkspaceFolder,
+    forcedPort?: number,
+    signal?: AbortSignal
   ): Promise<ResponseData | null> {
     const config = vscode.workspace.getConfiguration('apiRouteTester');
     const useExistingServer = config.get<boolean>('useExistingServer', false);
@@ -27,22 +29,54 @@ export class ServerRunner {
 
     if (useExistingServer) {
       // Use existing running server
-      this.outputChannel.appendLine(
-        `[Info] Using existing server: ${existingServerUrl}`
-      );
+      let targetUrl = existingServerUrl;
+      let port: number;
+
+      if (forcedPort) {
+        // If a project-specific port is found, override the global setting
+        try {
+          const u = new URL(existingServerUrl);
+          u.port = forcedPort.toString();
+          targetUrl = u.toString().replace(/\/$/, ''); // Remove trailing slash
+          port = forcedPort;
+          this.outputChannel.appendLine(
+            `[Info] Using project-specific port: ${port} -> ${targetUrl}`
+          );
+        } catch (e) {
+          port = forcedPort;
+          targetUrl = `http://localhost:${port}`;
+        }
+      } else {
+        this.outputChannel.appendLine(
+          `[Info] Using global existing server: ${existingServerUrl}`
+        );
+        const u = new URL(existingServerUrl);
+        port = parseInt(u.port) || (u.protocol === 'https:' ? 443 : 80);
+      }
+
       this.outputChannel.appendLine(
         `[Info] Testing ${route.method} ${route.path}...`
       );
 
       try {
         // Parse URL to get base and port
-        const url = new URL(existingServerUrl);
-        const port =
-          parseInt(url.port) || (url.protocol === 'https:' ? 443 : 80);
-        return await this.sendRequest(port, route, inputs, url.origin);
+        const urlObj = new URL(targetUrl);
+        return await this.sendRequest(
+          port,
+          route,
+          inputs,
+          urlObj.origin,
+          signal
+        );
       } catch (e: any) {
         this.outputChannel.appendLine(`[Error] Request failed: ${e.message}`);
-        return null;
+        return {
+          status: 0,
+          statusText: 'Connection Error',
+          time: 0,
+          body: { error: e.message || 'Request failed' },
+          headers: {},
+        };
       }
     } else {
       // Original temp server logic
@@ -83,11 +117,23 @@ export class ServerRunner {
       await new Promise(r => setTimeout(r, 3000));
 
       try {
-        const response = await this.sendRequest(port, route, inputs);
+        const response = await this.sendRequest(
+          port,
+          route,
+          inputs,
+          undefined,
+          signal
+        );
         return response;
       } catch (e: any) {
         this.outputChannel.appendLine(`[Error] Request failed: ${e.message}`);
-        return null;
+        return {
+          status: 0,
+          statusText: 'Connection Error',
+          time: 0,
+          body: { error: e.message || 'Request failed' },
+          headers: {},
+        };
       } finally {
         p.kill();
         this.outputChannel.appendLine('[Info] Server stopped.');
@@ -126,6 +172,7 @@ export class ServerRunner {
       path
         .relative(cwd, (route as any).filePath)
         .replace(/\\/g, '/')
+        .replace(/'/g, "\\'")
         .replace(/\.ts$/, '');
 
     const code = `
@@ -183,7 +230,8 @@ if (detected) {
     port: number,
     route: RouteDefinition,
     inputs: UserInputs,
-    baseUrl?: string
+    baseUrl?: string,
+    signal?: AbortSignal
   ): Promise<ResponseData | null> {
     let fullPath = route.path;
     // Replace params
@@ -209,10 +257,16 @@ if (detected) {
       inputs.files &&
       inputs.files.length > 0
     ) {
-      return await this.sendMultipartRequest(url, method, inputs, start);
+      return await this.sendMultipartRequest(
+        url,
+        method,
+        inputs,
+        start,
+        signal
+      );
     } else {
       // Standard JSON request
-      return await this.sendJsonRequest(url, method, inputs, start);
+      return await this.sendJsonRequest(url, method, inputs, start, signal);
     }
   }
 
@@ -220,7 +274,8 @@ if (detected) {
     url: string,
     method: string,
     inputs: UserInputs,
-    start: number
+    start: number,
+    signal?: AbortSignal
   ): Promise<ResponseData | null> {
     const headers: any = {
       'Content-Type': 'application/json',
@@ -230,6 +285,7 @@ if (detected) {
     const options: any = {
       method,
       headers,
+      signal,
     };
 
     if (['POST', 'PUT', 'PATCH'].includes(method.toUpperCase())) {
@@ -271,7 +327,18 @@ if (detected) {
           });
         });
 
-        req.on('error', (e: Error) => {
+        req.on('error', (e: any) => {
+          if (e.name === 'AbortError' || signal?.aborted) {
+            this.outputChannel.appendLine(`[Info] Request cancelled.`);
+            resolve({
+              status: 0,
+              statusText: 'Cancelled',
+              headers: {},
+              body: { message: 'Request was cancelled' },
+              time: Date.now() - start,
+            });
+            return;
+          }
           this.outputChannel.appendLine(`[Error] Network error: ${e.message}`);
           resolve(null);
         });
@@ -291,7 +358,8 @@ if (detected) {
     url: string,
     method: string,
     inputs: UserInputs,
-    start: number
+    start: number,
+    signal?: AbortSignal
   ): Promise<ResponseData | null> {
     const boundary = `----WebKitFormBoundary${Date.now()}`;
     const headers: any = {
@@ -307,9 +375,7 @@ if (detected) {
       for (const [key, value] of Object.entries(inputs.body)) {
         chunks.push(Buffer.from(`--${boundary}\r\n`));
         chunks.push(
-          Buffer.from(
-            `Content-Disposition: form-data; name="${key}"\r\n\r\n`
-          )
+          Buffer.from(`Content-Disposition: form-data; name="${key}"\r\n\r\n`)
         );
         chunks.push(Buffer.from(`${value}\r\n`));
       }
@@ -319,7 +385,9 @@ if (detected) {
     if (inputs.files) {
       for (const file of inputs.files) {
         if (!fs.existsSync(file.filePath)) {
-          this.outputChannel.appendLine(`[Error] File not found: ${file.filePath}`);
+          this.outputChannel.appendLine(
+            `[Error] File not found: ${file.filePath}`
+          );
           continue;
         }
 
@@ -332,7 +400,9 @@ if (detected) {
             `Content-Disposition: form-data; name="${file.fieldName}"; filename="${fileName}"\r\n`
           )
         );
-        chunks.push(Buffer.from(`Content-Type: application/octet-stream\r\n\r\n`));
+        chunks.push(
+          Buffer.from(`Content-Type: application/octet-stream\r\n\r\n`)
+        );
         chunks.push(fileContent);
         chunks.push(Buffer.from('\r\n'));
       }
@@ -348,6 +418,7 @@ if (detected) {
         ...headers,
         'Content-Length': bodyBuffer.length,
       },
+      signal,
     };
 
     return new Promise((resolve, reject) => {
@@ -385,7 +456,18 @@ if (detected) {
           });
         });
 
-        req.on('error', (e: Error) => {
+        req.on('error', (e: any) => {
+          if (e.name === 'AbortError' || signal?.aborted) {
+            this.outputChannel.appendLine(`[Info] Request cancelled.`);
+            resolve({
+              status: 0,
+              statusText: 'Cancelled',
+              headers: {},
+              body: { message: 'Request was cancelled' },
+              time: Date.now() - start,
+            });
+            return;
+          }
           this.outputChannel.appendLine(`[Error] Network error: ${e.message}`);
           resolve(null);
         });

@@ -11,6 +11,14 @@
   "categories": [
     "Other"
   ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/antigravity/easy-run"
+  },
+  "bugs": {
+    "url": "https://github.com/antigravity/easy-run/issues"
+  },
+  "homepage": "https://github.com/antigravity/easy-run#readme",
   "activationEvents": [
     "onLanguage:javascript",
     "onLanguage:typescript"

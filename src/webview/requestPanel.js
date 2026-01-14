@@ -152,6 +152,13 @@ document.getElementById('send-btn').addEventListener('click', () => {
     const url = document.getElementById('url').value;
     const loader = document.getElementById('loader');
 
+    // Handle Cancellation
+    if (sendBtn.classList.contains('active-request')) {
+        vscode.postMessage({ command: 'cancelRequest' });
+        resetSendButton();
+        return;
+    }
+
     // Collect params
     const params = {};
     document.querySelectorAll('#params-container .kv-row').forEach(row => {
@@ -215,10 +222,10 @@ document.getElementById('send-btn').addEventListener('click', () => {
         });
     }
 
-    // Activate loading state ONLY if we are actually sending
+    // Activate loading state
     loader.style.display = 'flex';
-    sendBtn.disabled = true;
-    sendBtn.textContent = 'Sending...';
+    sendBtn.textContent = 'Cancel';
+    sendBtn.classList.add('active-request');
 
     
     vscode.postMessage({
@@ -235,6 +242,15 @@ document.getElementById('send-btn').addEventListener('click', () => {
         }
     });
 });
+
+function resetSendButton() {
+    const sendBtn = document.getElementById('send-btn');
+    const loader = document.getElementById('loader');
+    loader.style.display = 'none';
+    sendBtn.textContent = 'Send';
+    sendBtn.classList.remove('active-request');
+}
+
 
 // Handle messages from extension
 window.addEventListener('message', event => {
@@ -274,12 +290,9 @@ window.addEventListener('message', event => {
             document.getElementById('response-time').textContent = `${message.time}ms`;
             updateResponseDisplay();
 
-            // Hide loading state
-            document.getElementById('loader').style.display = 'none';
-            const sendBtn = document.getElementById('send-btn');
-            sendBtn.disabled = false;
-            sendBtn.textContent = 'Send';
+            resetSendButton();
             break;
+
     }
 });
 

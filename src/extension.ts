@@ -18,7 +18,8 @@ export function activate(context: vscode.ExtensionContext) {
 
 
     // Initialize Request UI Manager (Webview Panel)
-    const webviewProvider = new RequestPanelProvider(context.extensionUri, outputChannel);
+    const webviewProvider = new RequestPanelProvider(context.extensionUri, outputChannel, workspaceScanner);
+
 
     // Initial workspace scan for prefixes
     const workspaceFolders = vscode.workspace.workspaceFolders;
@@ -30,14 +31,25 @@ export function activate(context: vscode.ExtensionContext) {
             });
     }
 
-    // Rescan when files change
+    // Rescan when files change (with debouncing)
+    let debounceTimer: NodeJS.Timeout | undefined;
     context.subscriptions.push(
         vscode.workspace.onDidSaveTextDocument(async (doc) => {
-            if (workspaceFolders) {
-                workspaceScanner.clearCache();
-                await Promise.all(workspaceFolders.map(folder => workspaceScanner.scanPrefixes(folder, outputChannel)));
-                codeLensProvider.refresh();
+            if (doc.uri.scheme !== 'file') return;
+            if (!['javascript', 'typescript'].includes(doc.languageId)) return;
+
+            if (debounceTimer) {
+                clearTimeout(debounceTimer);
             }
+
+            debounceTimer = setTimeout(async () => {
+                if (workspaceFolders) {
+                    outputChannel.appendLine('[Scanner] File change detected, debounced rescan starting...');
+                    workspaceScanner.clearCache();
+                    await Promise.all(workspaceFolders.map(folder => workspaceScanner.scanPrefixes(folder, outputChannel)));
+                    codeLensProvider.refresh();
+                }
+            }, 1000); // 1 second debounce
         })
     );
 

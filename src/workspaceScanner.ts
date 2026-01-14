@@ -3,12 +3,23 @@ import * as path from 'path';
 import * as fs from 'fs';
 
 export class WorkspaceScanner {
+  // Map of AbsoluteFilePath -> Prefix
   private prefixCache: Map<string, string> = new Map();
+  // Map of AbsoluteFilePath -> [list of parent files that import this file]
   private dependencyMap: Map<string, Set<string>> = new Map();
+  // Map of ProjectRoot -> Global Prefix (for NestJS projects)
+  private projectGlobalPrefixMap: Map<string, string> = new Map();
+  // Map of ProjectRoot -> Port (from .env files)
+  private projectPortMap: Map<string, number> = new Map();
+  // List of all project roots
+  private projectRoots: string[] = [];
 
   public clearCache() {
     this.prefixCache.clear();
     this.dependencyMap.clear();
+    this.projectGlobalPrefixMap.clear();
+    this.projectPortMap.clear();
+    this.projectRoots = [];
   }
 
   public async scanPrefixes(
@@ -19,30 +30,93 @@ export class WorkspaceScanner {
       `[Scanner] Scanning workspace folder: ${workspaceFolder.name}`
     );
 
-    const entryFiles = await vscode.workspace.findFiles(
-      new vscode.RelativePattern(workspaceFolder, '**/{main,server,app}.ts'),
+    // Find all package.json files to identify project roots
+    const packageJsonFiles = await vscode.workspace.findFiles(
+      new vscode.RelativePattern(workspaceFolder, '**/package.json'),
       '**/node_modules/**'
     );
 
-    const allFiles = await vscode.workspace.findFiles(
+    const projectRoots = packageJsonFiles.map(f => path.dirname(f.fsPath));
+    this.projectRoots = [...new Set([...this.projectRoots, ...projectRoots])];
+    outputChannel?.appendLine(
+      `[Scanner] Found ${projectRoots.length} project roots.`
+    );
+
+    // Parse .env files for port configuration
+    for (const root of projectRoots) {
+      this.parseEnvFile(root, outputChannel);
+    }
+
+    // 4. Find all potential router files (skipping common non-router files)
+    const routerFiles = await vscode.workspace.findFiles(
       new vscode.RelativePattern(workspaceFolder, '**/*.{js,ts}'),
-      '**/node_modules/**'
+      '**/{node_modules,dist,build,test,tests,scripts,obj,bin}/**'
     );
 
-    const files = [...new Set([...entryFiles, ...allFiles])];
+    outputChannel?.appendLine(`[Scanner] Found ${routerFiles.length} candidate files for router mapping.`);
 
-    for (const file of files) {
+    for (const file of routerFiles) {
+      const fsPath = file.fsPath;
+      const basename = path.basename(fsPath).toLowerCase();
+
+      // Skip common non-API files
+      if (
+        basename.endsWith('.d.ts') ||
+        basename.endsWith('.spec.ts') ||
+        basename.endsWith('.test.ts') ||
+        basename.endsWith('.dto.ts') ||
+        basename.endsWith('.entity.ts') ||
+        basename.endsWith('.module.ts') ||
+        basename.includes('.config.')
+      ) {
+        continue;
+      }
+
       try {
-        const content = fs.readFileSync(file.fsPath, 'utf8');
-        this.parseNestGlobalPrefix(content, outputChannel, file.fsPath);
-        this.parseExpressPrefixes(content, file.fsPath, outputChannel);
-      } catch (e) {}
+        const projectRoot = this.findProjectRoot(fsPath, projectRoots);
+
+        // For global prefix, only check entry files (already separated logic in parseNestGlobalPrefix)
+        // Read content only for potential matches
+        const content = fs.readFileSync(fsPath, 'utf8');
+
+        // Detect NestJS global prefix (internally filters for main/app/server)
+        this.parseNestGlobalPrefix(
+          content,
+          outputChannel,
+          fsPath,
+          projectRoot
+        );
+
+        // Detect Express/Router mapping
+        this.parseExpressPrefixes(content, fsPath, outputChannel);
+      } catch (e) {
+        // Skip errors
+      }
     }
 
     this.resolveRecursivePrefixes(outputChannel);
     outputChannel?.appendLine(
-      `[Scanner] Folder scan complete for "${workspaceFolder.name}". Found ${this.prefixCache.size} unique mappings.`
+      `[Scanner] Folder scan complete. Found ${this.prefixCache.size} file mappings, ${this.projectGlobalPrefixMap.size} project global prefixes.`
     );
+  }
+
+  private findProjectRoot(
+    filePath: string,
+    projectRoots: string[]
+  ): string | null {
+    // Find the closest project root that is an ancestor of the file
+    let bestMatch: string | null = null;
+    for (const root of projectRoots) {
+      if (
+        filePath.startsWith(root + path.sep) ||
+        filePath.startsWith(root + '/')
+      ) {
+        if (!bestMatch || root.length > bestMatch.length) {
+          bestMatch = root;
+        }
+      }
+    }
+    return bestMatch;
   }
 
   private parseExpressPrefixes(
@@ -103,18 +177,25 @@ export class WorkspaceScanner {
   private parseNestGlobalPrefix(
     content: string,
     outputChannel?: vscode.OutputChannel,
-    filePath?: string
+    filePath?: string,
+    projectRoot?: string | null
   ) {
+    if (!projectRoot) return;
+
+    // Only parse main.ts/server.ts/app.ts for global prefixes
+    const basename = path.basename(filePath || '');
+    if (!['main.ts', 'server.ts', 'app.ts'].includes(basename)) return;
+
     const literalMatch = content.match(
       /\.setGlobalPrefix\s*\(\s*['"`]([^'"`]+)['"`]/i
     );
     if (literalMatch) {
       const globalPrefix = '/' + literalMatch[1].replace(/^\/+|\/+$/g, '');
-      this.prefixCache.set('NEST_GLOBAL_PREFIX', globalPrefix);
+      this.projectGlobalPrefixMap.set(projectRoot, globalPrefix);
       outputChannel?.appendLine(
-        `[Scanner] SUCCESS: Found NestJS Global Prefix "${globalPrefix}" in ${path.basename(
-          filePath!
-        )}`
+        `[Scanner] SUCCESS: Found NestJS Global Prefix "${globalPrefix}" for project "${path.basename(
+          projectRoot
+        )}"`
       );
       return;
     }
@@ -125,9 +206,11 @@ export class WorkspaceScanner {
       const resolvedValue = this.resolveVariableInFile(content, varName);
       if (resolvedValue) {
         const globalPrefix = '/' + resolvedValue.replace(/^\/+|\/+$/g, '');
-        this.prefixCache.set('NEST_GLOBAL_PREFIX', globalPrefix);
+        this.projectGlobalPrefixMap.set(projectRoot, globalPrefix);
         outputChannel?.appendLine(
-          `[Scanner] SUCCESS: Resolved dynamic prefix "${globalPrefix}" from variable "${varName}"`
+          `[Scanner] SUCCESS: Resolved dynamic prefix "${globalPrefix}" for project "${path.basename(
+            projectRoot
+          )}"`
         );
       }
     }
@@ -227,7 +310,19 @@ export class WorkspaceScanner {
 
   public getPrefixForFile(filePath: string): string | null {
     let prefix = this.prefixCache.get(filePath) || '';
-    const globalPrefix = this.prefixCache.get('NEST_GLOBAL_PREFIX') || '';
+
+    // Find the global prefix for this file's project
+    let globalPrefix = '';
+    for (const [projectRoot, gp] of this.projectGlobalPrefixMap.entries()) {
+      if (
+        filePath.startsWith(projectRoot + path.sep) ||
+        filePath.startsWith(projectRoot + '/')
+      ) {
+        globalPrefix = gp;
+        break;
+      }
+    }
+
     if (globalPrefix) {
       prefix =
         '/' +
@@ -235,6 +330,53 @@ export class WorkspaceScanner {
           .replace(/^\/+|\/+$/g, '')
           .replace(/\/+/g, '/');
     }
+
     return prefix || null;
+  }
+
+  private parseEnvFile(
+    projectRoot: string,
+    outputChannel?: vscode.OutputChannel
+  ) {
+    const envPath = path.join(projectRoot, '.env');
+    if (!fs.existsSync(envPath)) return;
+
+    try {
+      const content = fs.readFileSync(envPath, 'utf8');
+      const portMatch = content.match(/^PORT\s*=\s*(\d+)/m);
+      if (portMatch) {
+        const port = parseInt(portMatch[1], 10);
+        this.projectPortMap.set(projectRoot, port);
+        outputChannel?.appendLine(
+          `[Scanner] Found PORT=${port} for project "${path.basename(
+            projectRoot
+          )}"`
+        );
+      }
+    } catch (e) {}
+  }
+
+  public getPortForFile(filePath: string): number | null {
+    for (const [projectRoot, port] of this.projectPortMap.entries()) {
+      if (
+        filePath.startsWith(projectRoot + path.sep) ||
+        filePath.startsWith(projectRoot + '/')
+      ) {
+        return port;
+      }
+    }
+    return null;
+  }
+
+  public getProjectRootForFile(filePath: string): string | null {
+    for (const root of this.projectRoots) {
+      if (
+        filePath.startsWith(root + path.sep) ||
+        filePath.startsWith(root + '/')
+      ) {
+        return root;
+      }
+    }
+    return null;
   }
 }

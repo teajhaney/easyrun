@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { ServerRunner } from './serverRunner';
 import { RouteDefinition, UserInputs, ResponseData } from './types';
+import { WorkspaceScanner } from './workspaceScanner';
 
 /**
  * Controller class for the API Request UI.
@@ -15,19 +16,26 @@ export class RequestPanelProvider {
   private outputChannel: vscode.OutputChannel;
   private currentRoute?: RouteDefinition;
   private currentWorkspace?: vscode.WorkspaceFolder;
+  private workspaceScanner?: WorkspaceScanner;
+  private abortController?: AbortController;
 
   constructor(
     private readonly _extensionUri: vscode.Uri,
-    outputChannel: vscode.OutputChannel
+    outputChannel: vscode.OutputChannel,
+    workspaceScanner?: WorkspaceScanner
   ) {
     this.outputChannel = outputChannel;
     this.serverRunner = new ServerRunner(outputChannel);
+    this.workspaceScanner = workspaceScanner;
   }
 
   /**
    * Shows the Request UI in a central panel (beside the editor).
    */
-  public showAsPanel(route: RouteDefinition, workspace: vscode.WorkspaceFolder) {
+  public showAsPanel(
+    route: RouteDefinition,
+    workspace: vscode.WorkspaceFolder
+  ) {
     this.currentRoute = route;
     this.currentWorkspace = workspace;
 
@@ -79,6 +87,9 @@ export class RequestPanelProvider {
         case 'selectFile':
           await this.handleFileSelection(data.rowIndex);
           break;
+        case 'cancelRequest':
+          this.handleCancelRequest();
+          break;
         case 'error':
           vscode.window.showErrorMessage(data.message);
           break;
@@ -97,9 +108,17 @@ export class RequestPanelProvider {
       'http://localhost:3000'
     );
 
-    const baseUrl = useExistingServer
+    let baseUrl = useExistingServer
       ? existingServerUrl
       : 'http://localhost:3000';
+
+    // Override with project-specific port if available
+    if (this.workspaceScanner) {
+      const port = this.workspaceScanner.getPortForFile(route.filePath);
+      if (port) {
+        baseUrl = `http://localhost:${port}`;
+      }
+    }
 
     const message = {
       command: 'setRoute',
@@ -162,7 +181,9 @@ export class RequestPanelProvider {
       if (auth.type === 'bearer' && auth.token) {
         inputs.headers['Authorization'] = `Bearer ${auth.token}`;
       } else if (auth.type === 'basic' && auth.username) {
-        const credentials = Buffer.from(`${auth.username}:${auth.password || ''}`).toString('base64');
+        const credentials = Buffer.from(
+          `${auth.username}:${auth.password || ''}`
+        ).toString('base64');
         inputs.headers['Authorization'] = `Basic ${credentials}`;
       } else if (auth.type === 'apikey' && auth.key && auth.value) {
         if (auth.in === 'header') {
@@ -176,39 +197,57 @@ export class RequestPanelProvider {
     this.outputChannel.show(false);
     this.outputChannel.appendLine(`\n[Request] ${data.method} ${data.url}`);
     if (Object.keys(inputs.headers).length > 0) {
-      this.outputChannel.appendLine(`Headers: ${JSON.stringify(inputs.headers, null, 2)}`);
+      this.outputChannel.appendLine(
+        `Headers: ${JSON.stringify(inputs.headers, null, 2)}`
+      );
     }
     if (Object.keys(inputs.query).length > 0) {
-      this.outputChannel.appendLine(`Query: ${JSON.stringify(inputs.query, null, 2)}`);
+      this.outputChannel.appendLine(
+        `Query: ${JSON.stringify(inputs.query, null, 2)}`
+      );
     }
-    if (Object.keys(inputs.body).length > 0 && inputs.contentType === 'application/json') {
-      this.outputChannel.appendLine(`Body: ${JSON.stringify(inputs.body, null, 2)}`);
+    if (
+      Object.keys(inputs.body).length > 0 &&
+      inputs.contentType === 'application/json'
+    ) {
+      this.outputChannel.appendLine(
+        `Body: ${JSON.stringify(inputs.body, null, 2)}`
+      );
     }
 
     try {
+      // Abort any existing request
+      if (this.abortController) {
+        this.abortController.abort();
+      }
+      this.abortController = new AbortController();
+
+      // Attempt to find a project-specific port
+      const forcedPort =
+        this.currentRoute && this.workspaceScanner
+          ? this.workspaceScanner.getPortForFile(this.currentRoute.filePath)
+          : undefined;
+
       const response = await this.serverRunner.runRoute(
         this.currentRoute,
         inputs,
-        this.currentWorkspace
+        this.currentWorkspace,
+        forcedPort || undefined,
+        this.abortController.signal
       );
 
       const responseMessage = {
         command: 'showResponse',
         status: response?.status || 0,
-        statusText: response?.statusText || 'Error',
+        statusText: response?.statusText || 'Unknown Error',
         time: response?.time || 0,
-        body: response?.body || {
-          error: 'Request failed - check output channel for details',
-        },
+        body: response?.body || (response?.statusText === 'Cancelled' ? null : { error: 'No response received' }),
         headers: response?.headers || {},
       };
 
-      this.outputChannel.appendLine(`[Response] ${responseMessage.status} ${responseMessage.statusText} (${responseMessage.time}ms)`);
-      if (Object.keys(responseMessage.headers).length > 0) {
-        this.outputChannel.appendLine(`Headers: ${JSON.stringify(responseMessage.headers, null, 2)}`);
-      }
-      this.outputChannel.appendLine(`Body: ${JSON.stringify(responseMessage.body, null, 2)}`);
-
+      this.outputChannel.appendLine(
+        `[Response] ${responseMessage.status} ${responseMessage.statusText} (${responseMessage.time}ms)`
+      );
 
       if (this._panel) {
         this._panel.webview.postMessage(responseMessage);
@@ -224,6 +263,16 @@ export class RequestPanelProvider {
         headers: {},
       };
       if (this._panel) this._panel.webview.postMessage(errorMessage);
+    }
+  }
+
+  private handleCancelRequest() {
+    if (this.abortController) {
+      this.abortController.abort();
+      this.abortController = undefined;
+      this.outputChannel.appendLine(
+        '[Info] Request cancellation requested by user.'
+      );
     }
   }
 
@@ -269,11 +318,27 @@ export class RequestPanelProvider {
 
     const cssUri = webview.asWebviewUri(cssPath);
     const jsUri = webview.asWebviewUri(jsPath);
+    const nonce = this.getNonce();
 
     let html = fs.readFileSync(htmlPath.fsPath, 'utf8');
+    
+    // Inject CSP
+    const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';">`;
+    html = html.replace('<head>', `<head>\n    ${csp}`);
+    
+    // Replace links and inject nonce
     html = html.replace('requestPanel.css', cssUri.toString());
-    html = html.replace('requestPanel.js', jsUri.toString());
+    html = html.replace('<script src="requestPanel.js"></script>', `<script nonce="${nonce}" src="${jsUri}"></script>`);
 
     return html;
+  }
+
+  private getNonce() {
+    let text = '';
+    const possible = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    for (let i = 0; i < 32; i++) {
+        text += possible.charAt(Math.floor(Math.random() * possible.length));
+    }
+    return text;
   }
 }

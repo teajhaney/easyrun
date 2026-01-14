@@ -67,6 +67,16 @@ body {
     background: var(--vscode-button-hoverBackground);
 }
 
+.send-btn.active-request {
+    background: #e74c3c !important;
+    color: white !important;
+}
+
+.send-btn.active-request:hover {
+    background: #c0392b !important;
+}
+
+
 /* Tabs */
 .tabs {
     display: flex;
