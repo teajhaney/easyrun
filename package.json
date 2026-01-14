@@ -3,7 +3,7 @@
   "displayName": "Easy Run",
   "icon": "media/icon.png",
   "description": "Quickly test and debug API routes directly from your code with a single click.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publisher": "seobi",
   "engines": {
     "vscode": "^1.96.0"
@@ -13,12 +13,12 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/antigravity/easy-run"
+    "url": "https://github.com/teajhaney/easyrun"
   },
   "bugs": {
-    "url": "https://github.com/antigravity/easy-run/issues"
+    "url": "https://github.com/teajhaney/easyrun/issues"
   },
-  "homepage": "https://github.com/antigravity/easy-run#readme",
+  "homepage": "https://github.com/teajhaney/easyrun#readme",
   "activationEvents": [
     "onLanguage:javascript",
     "onLanguage:typescript"
