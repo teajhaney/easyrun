@@ -2,8 +2,14 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { ServerRunner } from './serverRunner';
-import { RouteDefinition, UserInputs, ResponseData } from './types';
+import {
+  RouteDefinition,
+  UserInputs,
+  ResponseData,
+  RequestState,
+} from './types';
 import { WorkspaceScanner } from './workspaceScanner';
+import { CollectionManager } from './collectionManager';
 
 /**
  * Controller class for the API Request UI.
@@ -17,7 +23,9 @@ export class RequestPanelProvider {
   private currentRoute?: RouteDefinition;
   private currentWorkspace?: vscode.WorkspaceFolder;
   private workspaceScanner?: WorkspaceScanner;
+  private collectionManager: CollectionManager;
   private abortController?: AbortController;
+  private _htmlTemplate?: string;
 
   constructor(
     private readonly _extensionUri: vscode.Uri,
@@ -27,6 +35,25 @@ export class RequestPanelProvider {
     this.outputChannel = outputChannel;
     this.serverRunner = new ServerRunner(outputChannel);
     this.workspaceScanner = workspaceScanner;
+    this.collectionManager = new CollectionManager();
+    this.warmUp();
+  }
+
+  /**
+   * Pre-reads resources for faster first-time loading.
+   */
+  private warmUp() {
+    try {
+      const htmlPath = vscode.Uri.joinPath(
+        this._extensionUri,
+        'src',
+        'webview',
+        'requestPanel.html'
+      );
+      this._htmlTemplate = fs.readFileSync(htmlPath.fsPath, 'utf8');
+    } catch (e) {
+      this.outputChannel.appendLine(`[Error] Failed to warm up webview: ${e}`);
+    }
   }
 
   /**
@@ -39,12 +66,10 @@ export class RequestPanelProvider {
     this.currentRoute = route;
     this.currentWorkspace = workspace;
 
-    if (this._panel) {
-      this._panel.reveal(vscode.ViewColumn.Beside);
-    } else {
+    if (!this._panel) {
       this._panel = vscode.window.createWebviewPanel(
         'apiRouteTester.requestPanel',
-        `API: ${route.method} ${route.path}`,
+        'Easy Run Request',
         vscode.ViewColumn.Beside,
         {
           enableScripts: true,
@@ -64,6 +89,8 @@ export class RequestPanelProvider {
       );
 
       this._setupWebview(this._panel.webview);
+    } else {
+      this._panel.reveal(vscode.ViewColumn.Beside);
     }
 
     this.setRoute(route, workspace);
@@ -90,6 +117,15 @@ export class RequestPanelProvider {
         case 'cancelRequest':
           this.handleCancelRequest();
           break;
+        case 'switchRequest':
+          this.handleSwitchRequest(data.requestId);
+          break;
+        case 'deleteRequest':
+          this.handleDeleteRequest(data.requestId);
+          break;
+        case 'updateRequest':
+          this.handleUpdateRequest(data.requestId, data.updates);
+          break;
         case 'error':
           vscode.window.showErrorMessage(data.message);
           break;
@@ -101,6 +137,48 @@ export class RequestPanelProvider {
     this.currentRoute = route;
     this.currentWorkspace = workspace;
 
+    const projectRoot =
+      this.workspaceScanner?.getProjectRootForFile(route.filePath) ||
+      workspace.uri.fsPath;
+    const collection = this.collectionManager.getCollection(projectRoot);
+
+    // Find if this specific route is already open, or create a new one
+    let requestState = collection.find(
+      r => r.route.filePath === route.filePath && r.route.line === route.line
+    );
+
+    if (!requestState) {
+      requestState = {
+        id: `req_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+        route,
+        inputs: {
+          params: this._extractPathParams(route.path),
+          query: {},
+          body: {},
+          headers: {},
+        },
+      };
+      this.collectionManager.addRequest(projectRoot, requestState);
+    }
+
+    this.collectionManager.setActiveRequest(projectRoot, requestState.id);
+    this.syncWebviewWithState(requestState, projectRoot);
+  }
+
+  private _extractPathParams(path: string): { [key: string]: string } {
+    const params: { [key: string]: string } = {};
+    const paramMatches = path.match(/:([a-zA-Z0-9_]+)/g);
+    if (paramMatches) {
+      paramMatches.forEach(match => {
+        params[match.substring(1)] = '';
+      });
+    }
+    return params;
+  }
+
+  private syncWebviewWithState(state: RequestState, projectRoot: string) {
+    if (!this._panel) return;
+
     const config = vscode.workspace.getConfiguration('apiRouteTester');
     const useExistingServer = config.get<boolean>('useExistingServer', false);
     const existingServerUrl = config.get<string>(
@@ -111,35 +189,73 @@ export class RequestPanelProvider {
     let baseUrl = useExistingServer
       ? existingServerUrl
       : 'http://localhost:3000';
-
-    // Override with project-specific port if available
     if (this.workspaceScanner) {
-      const port = this.workspaceScanner.getPortForFile(route.filePath);
-      if (port) {
-        baseUrl = `http://localhost:${port}`;
-      }
+      const port = this.workspaceScanner.getPortForFile(state.route.filePath);
+      if (port) baseUrl = `http://localhost:${port}`;
     }
 
-    const message = {
-      command: 'setRoute',
-      method: route.method,
-      url: `${baseUrl}${route.path}`,
-      params: {} as any,
-    };
+    const collection = this.collectionManager.getCollection(projectRoot);
 
-    // Extract path params
-    const paramMatches = route.path.match(/:([a-zA-Z0-9_]+)/g);
-    if (paramMatches) {
-      paramMatches.forEach(match => {
-        const paramName = match.substring(1);
-        message.params[paramName] = '';
-      });
-    }
+    this._panel.title = `API: ${state.route.method} ${state.route.path}`;
+    this._panel.webview.postMessage({
+      command: 'updateState',
+      state: {
+        ...state,
+        url: `${baseUrl}${state.route.path}`,
+      },
+      collection: collection.map(r => ({
+        id: r.id,
+        method: r.route.method,
+        path: r.route.path,
+        active: r.id === state.id,
+      })),
+    });
+  }
 
-    if (this._panel) {
-      this._panel.title = `API: ${route.method} ${route.path}`;
-      this._panel.webview.postMessage(message);
+  private handleSwitchRequest(requestId: string) {
+    if (!this.currentWorkspace) return;
+    const projectRoot = this.currentRoute
+      ? this.workspaceScanner?.getProjectRootForFile(
+          this.currentRoute.filePath
+        ) || this.currentWorkspace.uri.fsPath
+      : this.currentWorkspace.uri.fsPath;
+
+    const collection = this.collectionManager.getCollection(projectRoot);
+    const state = collection.find(r => r.id === requestId);
+    if (state) {
+      this.currentRoute = state.route;
+      this.collectionManager.setActiveRequest(projectRoot, requestId);
+      this.syncWebviewWithState(state, projectRoot);
     }
+  }
+
+  private handleDeleteRequest(requestId: string) {
+    if (!this.currentWorkspace) return;
+    const projectRoot = this.currentRoute
+      ? this.workspaceScanner?.getProjectRootForFile(
+          this.currentRoute.filePath
+        ) || this.currentWorkspace.uri.fsPath
+      : this.currentWorkspace.uri.fsPath;
+
+    this.collectionManager.deleteRequest(projectRoot, requestId);
+
+    const collection = this.collectionManager.getCollection(projectRoot);
+    if (collection.length > 0) {
+      this.handleSwitchRequest(collection[0].id);
+    } else if (this._panel) {
+      this._panel.dispose();
+    }
+  }
+
+  private handleUpdateRequest(requestId: string, updates: any) {
+    if (!this.currentWorkspace) return;
+    const projectRoot = this.currentRoute
+      ? this.workspaceScanner?.getProjectRootForFile(
+          this.currentRoute.filePath
+        ) || this.currentWorkspace.uri.fsPath
+      : this.currentWorkspace.uri.fsPath;
+
+    this.collectionManager.updateRequest(projectRoot, requestId, updates);
   }
 
   private async handleSendRequest(data: any) {
@@ -156,7 +272,7 @@ export class RequestPanelProvider {
     // Check which params belong to path vs query
     const routeParamNames = (
       this.currentRoute.path.match(/:([a-zA-Z0-9_]+)/g) || []
-    ).map(p => p.substring(1));
+    ).map((p: string) => p.substring(1));
 
     for (const [key, value] of Object.entries(uiParams)) {
       if (routeParamNames.includes(key)) {
@@ -236,13 +352,35 @@ export class RequestPanelProvider {
         this.abortController.signal
       );
 
-      const responseMessage = {
-        command: 'showResponse',
+      const responseData: ResponseData = {
         status: response?.status || 0,
         statusText: response?.statusText || 'Unknown Error',
         time: response?.time || 0,
-        body: response?.body || (response?.statusText === 'Cancelled' ? null : { error: 'No response received' }),
+        body:
+          response?.body ||
+          (response?.statusText === 'Cancelled'
+            ? null
+            : { error: 'No response received' }),
         headers: response?.headers || {},
+      };
+
+      // Save response to collection
+      const projectRoot =
+        this.workspaceScanner?.getProjectRootForFile(
+          this.currentRoute.filePath
+        ) || this.currentWorkspace.uri.fsPath;
+      const activeId = this.collectionManager.getActiveRequestId(projectRoot);
+      if (activeId) {
+        this.collectionManager.updateRequest(projectRoot, activeId, {
+          response: responseData,
+          inputs: inputs, // Save the inputs used for the request
+          auth: data.auth, // Save the auth used
+        });
+      }
+
+      const responseMessage = {
+        command: 'showResponse',
+        ...responseData,
       };
 
       this.outputChannel.appendLine(
@@ -320,24 +458,31 @@ export class RequestPanelProvider {
     const jsUri = webview.asWebviewUri(jsPath);
     const nonce = this.getNonce();
 
-    let html = fs.readFileSync(htmlPath.fsPath, 'utf8');
-    
+    let html = this._htmlTemplate;
+    if (!html) {
+      html = fs.readFileSync(htmlPath.fsPath, 'utf8');
+    }
+
     // Inject CSP
     const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';">`;
     html = html.replace('<head>', `<head>\n    ${csp}`);
-    
+
     // Replace links and inject nonce
     html = html.replace('requestPanel.css', cssUri.toString());
-    html = html.replace('<script src="requestPanel.js"></script>', `<script nonce="${nonce}" src="${jsUri}"></script>`);
+    html = html.replace(
+      '<script src="requestPanel.js"></script>',
+      `<script nonce="${nonce}" src="${jsUri}"></script>`
+    );
 
     return html;
   }
 
   private getNonce() {
     let text = '';
-    const possible = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    const possible =
+      'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
     for (let i = 0; i < 32; i++) {
-        text += possible.charAt(Math.floor(Math.random() * possible.length));
+      text += possible.charAt(Math.floor(Math.random() * possible.length));
     }
     return text;
   }

@@ -3,7 +3,7 @@
   "displayName": "Easy Run",
   "icon": "media/icon.png",
   "description": "Quickly test and debug API routes directly from your code with a single click.",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "publisher": "seobi",
   "engines": {
     "vscode": "^1.96.0"

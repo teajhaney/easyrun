@@ -62,8 +62,5 @@ Easy Run is designed to work out of the box, but you can fine-tune it:
 
 ---
 
-## 📽️ Preview
 
-![Easy Run Logo](media/icon.png)
-
-*Developed with ❤️ by Antigravity*
+*Developed with ❤️ by Yusuf*

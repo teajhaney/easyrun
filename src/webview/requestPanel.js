@@ -1,4 +1,17 @@
 const vscode = acquireVsCodeApi();
+let currentRequestId = null;
+
+function debounce(func, wait) {
+    let timeout;
+    return function executedFunction(...args) {
+        const later = () => {
+            clearTimeout(timeout);
+            func(...args);
+        };
+        clearTimeout(timeout);
+        timeout = setTimeout(later, wait);
+    };
+}
 
 // Tab switching
 document.querySelectorAll('.tab').forEach(tab => {
@@ -145,20 +158,21 @@ function syntaxHighlight(json) {
     });
 }
 
-// Send request
-document.getElementById('send-btn').addEventListener('click', () => {
-    const sendBtn = document.getElementById('send-btn');
-    const method = document.getElementById('method').value;
-    const url = document.getElementById('url').value;
-    const loader = document.getElementById('loader');
+// State Syncing
+const syncTask = debounce(() => {
+    if (!currentRequestId) return;
+    const state = collectCurrentState();
+    vscode.postMessage({
+        command: 'updateRequest',
+        requestId: currentRequestId,
+        updates: {
+            inputs: state.inputs,
+            auth: state.auth
+        }
+    });
+}, 500);
 
-    // Handle Cancellation
-    if (sendBtn.classList.contains('active-request')) {
-        vscode.postMessage({ command: 'cancelRequest' });
-        resetSendButton();
-        return;
-    }
-
+function collectCurrentState() {
     // Collect params
     const params = {};
     document.querySelectorAll('#params-container .kv-row').forEach(row => {
@@ -192,15 +206,13 @@ document.getElementById('send-btn').addEventListener('click', () => {
     // Collect body
     let body = {};
     let contentType = 'application/json';
-    let files = [];
     const bodyType = document.querySelector('input[name="bodyType"]:checked').value;
     
     if (bodyType === 'json') {
         try {
             body = JSON.parse(document.getElementById('body-json').value || '{}');
         } catch (e) {
-            vscode.postMessage({ command: 'error', message: 'Invalid JSON in body' });
-            return;
+            body = document.getElementById('body-json').value; // Keep raw if invalid
         }
     } else if (bodyType === 'form') {
         document.querySelectorAll('#body-form .kv-row').forEach(row => {
@@ -208,40 +220,127 @@ document.getElementById('send-btn').addEventListener('click', () => {
             const value = row.querySelector('.kv-value').value;
             if (key) body[key] = value;
         });
-    } else if (bodyType === 'file') {
-        contentType = 'multipart/form-data';
-        // Collect file information
-        document.querySelectorAll('#file-container .file-row').forEach(row => {
-            const fieldName = row.querySelector('.file-field').value;
-            const fileNameSpan = row.querySelector('.file-name');
-            const filePath = fileNameSpan.dataset.filePath;
-            
-            if (fieldName && filePath) {
-                files.push({ fieldName, filePath });
-            }
-        });
     }
 
-    // Activate loading state
-    loader.style.display = 'flex';
-    sendBtn.textContent = 'Cancel';
-    sendBtn.classList.add('active-request');
+    return {
+        inputs: { params, query: {}, body, headers, contentType },
+        auth: authData
+    };
+}
 
-    
-    vscode.postMessage({
-        command: 'sendRequest',
-        data: {
-            method,
-            url,
-            params,
-            headers,
-            auth: authData,
-            body,
-            contentType,
-            files
-        }
-    });
+// Add listeners to all inputs for syncing
+document.addEventListener('input', (e) => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') {
+        syncTask();
+    }
 });
+
+function renderCollection(collection) {
+    const list = document.getElementById('collection-list');
+    list.innerHTML = '';
+    
+    collection.forEach(item => {
+        const div = document.createElement('div');
+        div.className = `collection-item ${item.active ? 'active' : ''}`;
+        div.innerHTML = `
+            <span class="method-badge method-${item.method.toLowerCase()}">${item.method}</span>
+            <span class="route-path">${item.path}</span>
+            <span class="delete-btn" title="Remove">&times;</span>
+        `;
+        
+        div.addEventListener('click', (e) => {
+            if (e.target.classList.contains('delete-btn')) {
+                vscode.postMessage({ command: 'deleteRequest', requestId: item.id });
+            } else {
+                vscode.postMessage({ command: 'switchRequest', requestId: item.id });
+            }
+        });
+        
+        list.appendChild(div);
+    });
+}
+
+function updateFromState(state) {
+    currentRequestId = state.id;
+    document.getElementById('method').value = state.route.method;
+    document.getElementById('url').value = state.url;
+    
+    // Hide loader immediately whenever we switch state
+    resetSendButton();
+
+    // Render Params
+    const paramsContainer = document.getElementById('params-container');
+    paramsContainer.innerHTML = '';
+    Object.entries(state.inputs.params || {}).forEach(([key, value]) => {
+        const row = createKVRow();
+        row.querySelector('.kv-key').value = key;
+        row.querySelector('.kv-value').value = value;
+        paramsContainer.appendChild(row);
+    });
+
+    // Render Headers
+    const headersContainer = document.getElementById('headers-container');
+    headersContainer.innerHTML = '';
+    Object.entries(state.inputs.headers || {}).forEach(([key, value]) => {
+        const row = createKVRow();
+        row.querySelector('.kv-key').value = key;
+        row.querySelector('.kv-value').value = value;
+        headersContainer.appendChild(row);
+    });
+
+    // Render Auth
+    if (state.auth) {
+        document.getElementById('auth-type').value = state.auth.type;
+        document.getElementById('auth-type').dispatchEvent(new Event('change'));
+        if (state.auth.type === 'bearer') {
+            document.getElementById('token').value = state.auth.token || '';
+        } else if (state.auth.type === 'basic') {
+            document.getElementById('username').value = state.auth.username || '';
+            document.getElementById('password').value = state.auth.password || '';
+        } else if (state.auth.type === 'apikey') {
+            document.getElementById('apikey-key').value = state.auth.key || '';
+            document.getElementById('apikey-value').value = state.auth.value || '';
+            document.getElementById('apikey-in').value = state.auth.in || 'header';
+        }
+    } else {
+        // Reset to No Auth if no auth state provided
+        document.getElementById('auth-type').value = 'none';
+        document.getElementById('auth-type').dispatchEvent(new Event('change'));
+        document.getElementById('token').value = '';
+        document.getElementById('username').value = '';
+        document.getElementById('password').value = '';
+        document.getElementById('apikey-key').value = '';
+        document.getElementById('apikey-value').value = '';
+    }
+
+    // Render Body
+    const bodyTextArea = document.getElementById('body-json');
+    if (state.inputs.body) {
+        if (typeof state.inputs.body === 'object') {
+            bodyTextArea.value = JSON.stringify(state.inputs.body, null, 2);
+        } else {
+            bodyTextArea.value = state.inputs.body;
+        }
+    } else {
+        bodyTextArea.value = '';
+    }
+
+    // Render Response if exists
+    if (state.response) {
+        lastResponse = state.response;
+        const statusBadge = document.getElementById('response-status');
+        statusBadge.textContent = `${state.response.status} ${state.response.statusText}`;
+        statusBadge.className = 'status-badge ' + (state.response.status < 400 ? 'success' : 'error');
+        document.getElementById('response-time').textContent = `${state.response.time}ms`;
+        updateResponseDisplay();
+    } else {
+        lastResponse = null;
+        document.getElementById('response-status').textContent = '';
+        document.getElementById('response-time').textContent = '';
+        document.getElementById('response-body').textContent = '';
+        document.getElementById('response-headers').textContent = '';
+    }
+}
 
 function resetSendButton() {
     const sendBtn = document.getElementById('send-btn');
@@ -251,25 +350,58 @@ function resetSendButton() {
     sendBtn.classList.remove('active-request');
 }
 
-
 // Handle messages from extension
+// Send request
+document.getElementById('send-btn').addEventListener('click', () => {
+    const sendBtn = document.getElementById('send-btn');
+    const method = document.getElementById('method').value;
+    const url = document.getElementById('url').value;
+    const loader = document.getElementById('loader');
+
+    // Handle Cancellation
+    if (sendBtn.classList.contains('active-request')) {
+        vscode.postMessage({ command: 'cancelRequest' });
+        resetSendButton();
+        return;
+    }
+
+    const state = collectCurrentState();
+    let files = [];
+    const bodyType = document.querySelector('input[name="bodyType"]:checked').value;
+
+    if (bodyType === 'file') {
+        document.querySelectorAll('#file-container .file-row').forEach(row => {
+            const fieldName = row.querySelector('.file-field').value;
+            const fileNameSpan = row.querySelector('.file-name');
+            const filePath = fileNameSpan.dataset.filePath;
+            if (fieldName && filePath) files.push({ fieldName, filePath });
+        });
+    }
+
+    // Activate loading state
+    loader.style.display = 'flex';
+    sendBtn.textContent = 'Cancel';
+    sendBtn.classList.add('active-request');
+
+    vscode.postMessage({
+        command: 'sendRequest',
+        data: {
+            method,
+            url,
+            ...state.inputs,
+            auth: state.auth,
+            files
+        }
+    });
+});
+
 window.addEventListener('message', event => {
     const message = event.data;
     
     switch (message.command) {
-        case 'setRoute':
-            document.getElementById('method').value = message.method;
-            document.getElementById('url').value = message.url;
-            if (message.params) {
-                const container = document.getElementById('params-container');
-                container.innerHTML = '';
-                Object.entries(message.params).forEach(([key, value]) => {
-                    const row = createKVRow();
-                    row.querySelector('.kv-key').value = key;
-                    row.querySelector('.kv-value').value = value || '';
-                    container.appendChild(row);
-                });
-            }
+        case 'updateState':
+            updateFromState(message.state);
+            renderCollection(message.collection);
             break;
             
         case 'fileSelected':
@@ -278,6 +410,7 @@ window.addEventListener('message', event => {
                 const fileNameSpan = fileRows[message.rowIndex].querySelector('.file-name');
                 fileNameSpan.textContent = message.fileName;
                 fileNameSpan.dataset.filePath = message.filePath;
+                syncTask();
             }
             break;
             

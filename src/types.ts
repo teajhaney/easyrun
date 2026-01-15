@@ -22,3 +22,12 @@ export interface ResponseData {
     body: any;
     time: number;
 }
+
+export interface RequestState {
+    id: string;
+    route: RouteDefinition;
+    inputs: UserInputs;
+    response?: ResponseData;
+    auth?: any; // To preserve auth UI state
+    name?: string; // Optional user-defined name
+}
